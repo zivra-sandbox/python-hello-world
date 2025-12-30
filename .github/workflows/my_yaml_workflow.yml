@@ -1,0 +1,74 @@
+name: create_repository
+
+on:
+    workflow_dispatch:
+      inputs:
+        repo_name:
+            description: 'Repository name'
+            required: true
+            default: 'nuevo-repo-aspintegraopciones'
+        branch_name:
+          description: 'Branch name'
+          required: false
+          default: 'develop'
+
+jobs:
+    create-branch:
+        runs-on: ubuntu-latest
+
+        steps:
+            - name: Checkout repository
+              uses: actions/checkout@v2
+
+            - name: Create a repository from a template
+              run: |
+                curl -X POST \
+                -H "Authorization: token ${{ secrets.CLASSIC_PAT }}" \
+                -H "Accept: application/vnd.github.v3+json" \
+                https://api.github.com/repos/zivra-sandbox/template-repository/generate \
+                -d '{
+                  "owner": "zivra-sandbox",
+                  "name": "${{ github.event.inputs.repo_name }}",
+                  "description": "Repository created with automated process and template",
+                  "private": true,
+                  "include_all_branches": false
+                }'
+
+            - name: Wait 5 seconds
+              run: |
+                sleep 5
+              
+            - name: Get the latest SHA
+              id: get-sha
+              run: |
+                latest_sha=$(curl -X GET \
+                -H "Authorization: token ${{ secrets.CLASSIC_PAT }}" \
+                -H "Accept: application/vnd.github.v3+json" \
+                https://api.github.com/repos/zivra-sandbox/${{ github.event.inputs.repo_name }}/branches/main | jq -r '.commit.sha')
+                echo "latest-sha=$latest_sha" >> $GITHUB_ENV
+
+            - name: Print SHA
+              run: |
+                echo ${{ env.latest-sha }}
+
+            - name: Create develop branch
+              run: |
+                curl -X POST \
+                  -H "Authorization: token ${{ secrets.CLASSIC_PAT }}" \
+                  -H "Accept: application/vnd.github.v3+json" \
+                  https://api.github.com/repos/zivra-sandbox/${{ github.event.inputs.repo_name }}/git/refs \
+                  -d '{
+                        "ref": "refs/heads/${{ github.event.inputs.branch_name }}",
+                        "sha": "${{ env.latest-sha }}"
+                     }'
+            - name: Wait 5 seconds
+              run: |
+                sleep 5
+
+            - name: Protect Branches
+              run: |
+                chmod 750 ./bin/createBranchProtectionRule.sh
+                ./bin/createBranchProtectionRule.sh github.com  zivra-sandbox ${{ github.event.inputs.repo_name }} ${{ github.event.inputs.branch_name }} requiresApprovingReviews=true requiresCodeOwnerReviews=true requiredApprovingReviewCount=1 requiresStatusChecks=true requiresStrictStatusChecks=false requiresLinearHistory=true
+                ./bin/createBranchProtectionRule.sh github.com  zivra-sandbox ${{ github.event.inputs.repo_name }} main requiresApprovingReviews=true requiresCodeOwnerReviews=true requiredApprovingReviewCount=1 requiresStatusChecks=true requiresStrictStatusChecks=false requiresLinearHistory=true
+              env:
+                GH_TOKEN: ${{ secrets.CLASSIC_PAT }}
